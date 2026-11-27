@@ -484,13 +484,13 @@ async function startServer() {
     const login = String(req.body?.login ?? '').trim().toLowerCase();
     const password = String(req.body?.password ?? '');
     const name = String(req.body?.name ?? '').trim();
-    const role = req.body?.role as UserRole;
+    const role = (req.body?.role ?? 'student') as UserRole;
     const className = String(req.body?.className ?? '7А').trim() || '7А';
     const linkedStudentId = req.body?.studentId ? String(req.body.studentId) : undefined;
     const childName = req.body?.childName ? String(req.body.childName).trim() : undefined;
 
-    if (!login || login.length < 2 || !password || password.length < 4 || !name) {
-      res.status(400).json({error: 'Укажите имя, логин (от 2 символов) и пароль (от 4 символов)'});
+    if (!login || !password || !name) {
+      res.status(400).json({error: 'Заполните имя, логин и пароль'});
       return;
     }
     if (role !== 'student' && role !== 'parent' && role !== 'teacher') {
@@ -498,7 +498,9 @@ async function startServer() {
       return;
     }
     if (db.users.some((u) => u.login.toLowerCase() === login)) {
-      res.status(409).json({error: 'Такой логин уже занят'});
+      res.status(409).json({
+        error: `Логин «${login}» уже занят. Выберите другой логин или войдите во вкладке «Вход».`,
+      });
       return;
     }
 
@@ -517,6 +519,9 @@ async function startServer() {
         const childUser = makeUser(childId, childLogin, childName, 'student', className, password, childId);
         db.users.push(childUser);
         studentId = childId;
+      }
+      if (!studentId) {
+        studentId = db.users.find((u) => u.role === 'student')?.id;
       }
       if (!studentId) {
         res.status(400).json({error: 'Выберите ученика или укажите имя вашего ребёнка'});

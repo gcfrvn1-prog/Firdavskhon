@@ -60,22 +60,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({onLogin, onRegister}) =
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (mode !== 'register' || role !== 'parent') return;
     fetch('/api/students/public')
       .then((r) => r.json())
       .then((data) => {
         const list = (data.students ?? []) as PublicStudent[];
         setStudentsList(list);
-        if (list.length > 0 && !selectedStudentId) {
-          setSelectedStudentId(list[0].id);
-        } else if (list.length === 0) {
+        if (list.length > 0) {
+          setSelectedStudentId((prev) => prev || list[0].id);
+        } else {
           setSelectedStudentId('__new__');
         }
       })
       .catch(() => {
-        setSelectedStudentId('__new__');
+        setSelectedStudentId((prev) => prev || '__new__');
       });
-  }, [mode, role, selectedStudentId]);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -278,7 +277,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({onLogin, onRegister}) =
                   type="text"
                   value={loginInput}
                   onChange={(e) => setLoginInput(e.target.value)}
-                  placeholder="Например: artem"
+                  placeholder="Например: ivan7a"
                   required
                   autoComplete="username"
                   className="h-11 w-full rounded-xl border border-white/12 bg-[#0D0D0F] px-3.5 text-sm text-[#F4F4F6] placeholder:text-zinc-600 focus:border-zinc-400 focus:outline-none"
@@ -291,7 +290,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({onLogin, onRegister}) =
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="От 4 символов"
+                  placeholder="Придумайте пароль"
                   required
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   className="h-11 w-full rounded-xl border border-white/12 bg-[#0D0D0F] px-3.5 text-sm text-[#F4F4F6] placeholder:text-zinc-600 focus:border-zinc-400 focus:outline-none"

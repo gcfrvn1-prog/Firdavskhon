@@ -9,9 +9,33 @@ import {
 const TOKEN_KEY = 'school_diary_token_v2';
 const CACHE_KEY = 'school_diary_cache_v2';
 
+function safeGetStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetStorage(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage errors in strict privacy/iframe modes
+  }
+}
+
+function safeRemoveStorage(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function readCachedDiary(): DiaryPayload | null {
   try {
-    const raw = localStorage.getItem(CACHE_KEY);
+    const raw = safeGetStorage(CACHE_KEY);
     if (!raw) return null;
     return JSON.parse(raw) as DiaryPayload;
   } catch {
@@ -20,9 +44,9 @@ function readCachedDiary(): DiaryPayload | null {
 }
 
 export function useDiaryStore() {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
+  const [token, setToken] = useState<string | null>(() => safeGetStorage(TOKEN_KEY));
   const [diary, setDiary] = useState<DiaryPayload | null>(() => readCachedDiary());
-  const [loading, setLoading] = useState<boolean>(() => Boolean(localStorage.getItem(TOKEN_KEY)));
+  const [loading, setLoading] = useState<boolean>(() => Boolean(safeGetStorage(TOKEN_KEY)));
   const [actionError, setActionError] = useState<string | null>(null);
   const skipNextFetchRef = useRef(false);
 
@@ -39,21 +63,17 @@ export function useDiaryStore() {
 
   const persistDiary = useCallback((next: DiaryPayload | null) => {
     setDiary(next);
-    try {
-      if (next) {
-        localStorage.setItem(CACHE_KEY, JSON.stringify(next));
-      } else {
-        localStorage.removeItem(CACHE_KEY);
-      }
-    } catch {
-      // Ignore storage quota errors
+    if (next) {
+      safeSetStorage(CACHE_KEY, JSON.stringify(next));
+    } else {
+      safeRemoveStorage(CACHE_KEY);
     }
   }, []);
 
   const clearAuth = useCallback(() => {
     setToken(null);
     persistDiary(null);
-    localStorage.removeItem(TOKEN_KEY);
+    safeRemoveStorage(TOKEN_KEY);
   }, [persistDiary]);
 
   const apiFetch = useCallback(
@@ -154,7 +174,7 @@ export function useDiaryStore() {
         body: JSON.stringify({login: loginStr, password}),
       });
       skipNextFetchRef.current = true;
-      localStorage.setItem(TOKEN_KEY, res.token);
+      safeSetStorage(TOKEN_KEY, res.token);
       setToken(res.token);
       persistDiary(res.diary);
       return res.diary;
@@ -178,7 +198,7 @@ export function useDiaryStore() {
         body: JSON.stringify(payload),
       });
       skipNextFetchRef.current = true;
-      localStorage.setItem(TOKEN_KEY, res.token);
+      safeSetStorage(TOKEN_KEY, res.token);
       setToken(res.token);
       persistDiary(res.diary);
       return res.diary;
