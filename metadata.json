@@ -1,0 +1,6 @@
+{
+  "name": "Школьный Дневник — Задания и Оценки",
+  "description": "PWA-дневник для школьников: ежедневные домашние задания, расписание предметов на день и учёт оценок по каждому предмету.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
