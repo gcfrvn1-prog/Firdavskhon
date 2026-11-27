@@ -66,8 +66,7 @@ export const GradeSheet: React.FC<GradeSheetProps> = ({
 
   if (!open) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitGrade = async (keepOpen: boolean) => {
     if (!subjectId || !studentId) return;
     setSaving(true);
     try {
@@ -79,10 +78,22 @@ export const GradeSheet: React.FC<GradeSheetProps> = ({
         workType,
         comment: comment.trim() || undefined,
       });
-      onClose();
+      if (keepOpen) {
+        const idx = students.findIndex((s) => s.id === studentId);
+        const nextStu = students[(idx + 1) % students.length];
+        if (nextStu) setStudentId(nextStu.id);
+        setComment('');
+      } else {
+        onClose();
+      }
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitGrade(false);
   };
 
   return (
@@ -215,18 +226,21 @@ export const GradeSheet: React.FC<GradeSheetProps> = ({
             />
           </label>
 
-          <div className="pt-2 flex gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-12 flex-1 rounded-xl border border-white/12 bg-[#202024] text-sm font-medium text-zinc-200 hover:bg-[#2A2A30]"
-            >
-              Отмена
-            </button>
+          <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
+            {students.length > 1 && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => submitGrade(true)}
+                className="h-12 flex-1 rounded-xl border border-white/12 bg-[#202024] px-3 text-xs sm:text-sm font-medium text-zinc-200 hover:bg-[#2A2A30] disabled:opacity-50 whitespace-nowrap"
+              >
+                Сохранить и ещё
+              </button>
+            )}
             <button
               type="submit"
               disabled={saving}
-              className="h-12 flex-[2] rounded-xl bg-[#F4F4F6] text-sm font-semibold text-[#0D0D0F] transition-colors hover:bg-white disabled:opacity-50"
+              className="h-12 flex-[1.5] rounded-xl bg-[#F4F4F6] px-4 text-sm font-semibold text-[#0D0D0F] transition-colors hover:bg-white disabled:opacity-50"
             >
               {saving ? 'Сохраняем...' : 'Выставить оценку'}
             </button>

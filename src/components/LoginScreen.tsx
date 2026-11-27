@@ -1,7 +1,13 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {ArrowRight, BookOpen, GraduationCap, ShieldCheck, User} from 'lucide-react';
 import {UserRole} from '../types';
 import {PWAInstallButton} from './PWAInstallButton';
+
+interface PublicStudent {
+  id: string;
+  name: string;
+  className: string;
+}
 
 interface LoginScreenProps {
   onLogin: (login: string, password: string) => Promise<unknown>;
@@ -11,6 +17,8 @@ interface LoginScreenProps {
     name: string;
     role: UserRole;
     className: string;
+    studentId?: string;
+    childName?: string;
   }) => Promise<unknown>;
 }
 
@@ -45,8 +53,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({onLogin, onRegister}) =
   const [name, setName] = useState('');
   const [role, setRole] = useState<UserRole>('student');
   const [className, setClassName] = useState('7А');
+  const [studentsList, setStudentsList] = useState<PublicStudent[]>([]);
+  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
+  const [childName, setChildName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (mode !== 'register' || role !== 'parent') return;
+    fetch('/api/students/public')
+      .then((r) => r.json())
+      .then((data) => {
+        const list = (data.students ?? []) as PublicStudent[];
+        setStudentsList(list);
+        if (list.length > 0 && !selectedStudentId) {
+          setSelectedStudentId(list[0].id);
+        } else if (list.length === 0) {
+          setSelectedStudentId('__new__');
+        }
+      })
+      .catch(() => {
+        setSelectedStudentId('__new__');
+      });
+  }, [mode, role, selectedStudentId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,6 +91,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({onLogin, onRegister}) =
           name,
           role,
           className,
+          studentId: role === 'parent' ? selectedStudentId : undefined,
+          childName:
+            role === 'parent' && selectedStudentId === '__new__' ? childName : undefined,
         });
       }
     } catch (err) {
@@ -107,7 +139,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({onLogin, onRegister}) =
             <p className="mt-1.5 text-sm text-zinc-400">
               {mode === 'login'
                 ? 'Войдите как ученик, родитель или учительница, чтобы открыть дневник.'
-                : 'Создайте личный кабинет для доступа к предметам, заданиям и оценкам.'}
+                : 'Сразу после регистрации откроется личный кабинет с предметами, заданиями и оценками.'}
             </p>
 
             <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl border border-white/[0.08] bg-[#111113] p-1">
@@ -199,6 +231,44 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({onLogin, onRegister}) =
                       />
                     </label>
                   </div>
+
+                  {role === 'parent' && (
+                    <div className="space-y-2.5">
+                      <label className="block">
+                        <span className="block text-xs font-medium text-zinc-400 mb-1">
+                          Ваш ребёнок (ученик)
+                        </span>
+                        <select
+                          value={selectedStudentId}
+                          onChange={(e) => setSelectedStudentId(e.target.value)}
+                          className="h-11 w-full rounded-xl border border-white/12 bg-[#0D0D0F] px-3 text-sm text-[#F4F4F6] focus:border-zinc-400 focus:outline-none"
+                        >
+                          {studentsList.map((st) => (
+                            <option key={st.id} value={st.id}>
+                              {st.name} ({st.className})
+                            </option>
+                          ))}
+                          <option value="__new__">+ Указать нового ученика</option>
+                        </select>
+                      </label>
+
+                      {selectedStudentId === '__new__' && (
+                        <label className="block">
+                          <span className="block text-xs font-medium text-zinc-400 mb-1">
+                            Имя и фамилия ребёнка
+                          </span>
+                          <input
+                            type="text"
+                            value={childName}
+                            onChange={(e) => setChildName(e.target.value)}
+                            placeholder="Например: Кирилл Сидоров"
+                            required
+                            className="h-11 w-full rounded-xl border border-white/12 bg-[#0D0D0F] px-3.5 text-sm text-[#F4F4F6] placeholder:text-zinc-600 focus:border-zinc-400 focus:outline-none"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
                 </>
               )}
 
@@ -221,7 +291,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({onLogin, onRegister}) =
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••"
+                  placeholder="От 4 символов"
                   required
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   className="h-11 w-full rounded-xl border border-white/12 bg-[#0D0D0F] px-3.5 text-sm text-[#F4F4F6] placeholder:text-zinc-600 focus:border-zinc-400 focus:outline-none"
@@ -244,7 +314,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({onLogin, onRegister}) =
                     ? 'Входим...'
                     : mode === 'login'
                       ? 'Войти в дневник'
-                      : 'Создать кабинет'}
+                      : 'Создать и открыть кабинет'}
                 </span>
                 <ArrowRight className="h-4 w-4" />
               </button>

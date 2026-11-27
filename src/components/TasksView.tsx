@@ -123,6 +123,42 @@ export const TasksView: React.FC<TasksViewProps> = ({
         studentId={targetStudentId}
       />
 
+      {/* Mobile Today's Grades Quick Strip so parents/students immediately see today's scores */}
+      {!isTeacher && todayGrades.length > 0 && (
+        <div className="lg:hidden rounded-2xl border border-white/[0.08] bg-[#17171A] p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-zinc-300">Оценки за сегодня</span>
+            <button
+              type="button"
+              onClick={onGoToGrades}
+              className="text-xs font-medium text-zinc-400 hover:text-white"
+            >
+              Все баллы
+            </button>
+          </div>
+          <div className="mt-2.5 flex flex-wrap gap-3">
+            {todayGrades.map((g) => {
+              const subj = subjectMap[g.subjectId];
+              return (
+                <div
+                  key={g.id}
+                  className="flex items-center gap-2 rounded-xl border border-white/[0.07] bg-[#121215] px-3 py-1.5"
+                >
+                  <span className="text-xs text-zinc-300">{subj?.name ?? 'Предмет'}</span>
+                  <span
+                    className={`font-mono text-base font-bold tabular-nums ${getGradeTextColor(
+                      g.value,
+                    )}`}
+                  >
+                    {g.value}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Main homework column */}
         <div className="lg:col-span-7 space-y-4">

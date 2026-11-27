@@ -29,6 +29,8 @@ export default function App() {
   const {
     diary,
     loading,
+    actionError,
+    clearActionError,
     login,
     register,
     logout,
@@ -60,6 +62,23 @@ export default function App() {
   const [slotSheetDay, setSlotSheetDay] = useState(1);
   const [slotSheetLessonNum, setSlotSheetLessonNum] = useState(1);
 
+  const handleLogin = async (loginStr: string, password: string) => {
+    const res = await login(loginStr, password);
+    setActiveTab('tasks');
+    return res;
+  };
+
+  const handleRegister = async (payload: Parameters<typeof register>[0]) => {
+    const res = await register(payload);
+    setActiveTab('tasks');
+    return res;
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    setActiveTab('tasks');
+  };
+
   if (loading && !diary) {
     return (
       <div className="min-h-screen bg-[#0D0D0F] text-[#F4F4F6] flex items-center justify-center p-6">
@@ -71,7 +90,7 @@ export default function App() {
   if (!diary) {
     return (
       <>
-        <LoginScreen onLogin={login} onRegister={register} />
+        <LoginScreen onLogin={handleLogin} onRegister={handleRegister} />
         <OfflineIndicator />
       </>
     );
@@ -112,7 +131,7 @@ export default function App() {
         openAddTask();
       }
     } else {
-      logout();
+      handleLogout();
     }
   };
 
@@ -169,7 +188,7 @@ export default function App() {
             ) : (
               <button
                 type="button"
-                onClick={logout}
+                onClick={handleLogout}
                 className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-white/12 bg-[#17171A] px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-[#202024] whitespace-nowrap shrink-0"
               >
                 <LogOut className="h-3.5 w-3.5" />
@@ -195,7 +214,7 @@ export default function App() {
             <PWAInstallButton compact />
             <button
               type="button"
-              onClick={logout}
+              onClick={handleLogout}
               aria-label="Выйти из кабинета"
               className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-[#17171A] text-zinc-300 hover:bg-[#202024]"
             >
@@ -217,7 +236,7 @@ export default function App() {
           </div>
           <button
             type="button"
-            onClick={logout}
+            onClick={handleLogout}
             className="text-zinc-400 hover:text-white transition-colors"
           >
             Сменить пользователя
@@ -227,6 +246,21 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 sm:py-7 pb-24 md:pb-10">
+        {actionError && (
+          <div
+            role="alert"
+            className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs sm:text-sm text-rose-200"
+          >
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={clearActionError}
+              className="shrink-0 text-xs font-medium text-rose-300 hover:text-white"
+            >
+              Скрыть
+            </button>
+          </div>
+        )}
         {activeTab === 'tasks' && (
           <TasksView
             user={user}
@@ -285,7 +319,7 @@ export default function App() {
             onAddSubject={addSubject}
             onDeleteSubject={deleteSubject}
             onResetDemo={resetDemoData}
-            onLogout={logout}
+            onLogout={handleLogout}
           />
         )}
       </main>

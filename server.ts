@@ -442,6 +442,17 @@ async function startServer() {
     res.json({ok: true});
   });
 
+  app.get('/api/students/public', (_req, res) => {
+    const list = db.users
+      .filter((u) => u.role === 'student')
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        className: u.className,
+      }));
+    res.json({students: list});
+  });
+
   app.post('/api/auth/login', (req, res) => {
     const login = String(req.body?.login ?? '').trim().toLowerCase();
     const password = String(req.body?.password ?? '');
@@ -476,6 +487,7 @@ async function startServer() {
     const role = req.body?.role as UserRole;
     const className = String(req.body?.className ?? '7А').trim() || '7А';
     const linkedStudentId = req.body?.studentId ? String(req.body.studentId) : undefined;
+    const childName = req.body?.childName ? String(req.body.childName).trim() : undefined;
 
     if (!login || login.length < 2 || !password || password.length < 4 || !name) {
       res.status(400).json({error: 'Укажите имя, логин (от 2 символов) и пароль (от 4 символов)'});
@@ -495,8 +507,21 @@ async function startServer() {
     if (role === 'student') {
       studentId = id;
     } else if (role === 'parent') {
-      const validStudent = db.users.find((u) => u.role === 'student' && u.id === linkedStudentId);
-      studentId = validStudent?.id ?? db.users.find((u) => u.role === 'student')?.id;
+      if (linkedStudentId && linkedStudentId !== '__new__') {
+        const validStudent = db.users.find((u) => u.role === 'student' && u.id === linkedStudentId);
+        studentId = validStudent?.id;
+      }
+      if (!studentId && childName) {
+        const childId = `stu-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+        const childLogin = `${login}_child_${crypto.randomBytes(2).toString('hex')}`;
+        const childUser = makeUser(childId, childLogin, childName, 'student', className, password, childId);
+        db.users.push(childUser);
+        studentId = childId;
+      }
+      if (!studentId) {
+        res.status(400).json({error: 'Выберите ученика или укажите имя вашего ребёнка'});
+        return;
+      }
     }
 
     const created = makeUser(id, login, name, role, className, password, studentId);

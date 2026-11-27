@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {
   DiaryPayload,
   GradeValue,
@@ -23,7 +23,19 @@ export function useDiaryStore() {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
   const [diary, setDiary] = useState<DiaryPayload | null>(() => readCachedDiary());
   const [loading, setLoading] = useState<boolean>(() => Boolean(localStorage.getItem(TOKEN_KEY)));
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const skipNextFetchRef = useRef(false);
+
+  const reportError = useCallback((err: unknown, fallback: string) => {
+    const msg = err instanceof Error ? err.message : fallback;
+    setActionError(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!actionError) return;
+    const timer = window.setTimeout(() => setActionError(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [actionError]);
 
   const persistDiary = useCallback((next: DiaryPayload | null) => {
     setDiary(next);
@@ -55,10 +67,15 @@ export function useDiaryStore() {
         headers.set('Authorization', `Bearer ${activeToken}`);
       }
 
-      const res = await fetch(url, {
-        ...options,
-        headers,
-      });
+      let res: Response;
+      try {
+        res = await fetch(url, {
+          ...options,
+          headers,
+        });
+      } catch {
+        throw new Error('Нет подключения к серверу — изменения синхронизируются при появлении сети');
+      }
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -72,39 +89,71 @@ export function useDiaryStore() {
     [token, clearAuth],
   );
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(
+    async (silent = false) => {
+      if (!token) {
+        setLoading(false);
+        return;
+      }
+      try {
+        if (!silent) setLoading(true);
+        const data = await apiFetch<DiaryPayload>('/api/diary');
+        persistDiary(data);
+      } catch (err) {
+        if (!silent) {
+          reportError(err, 'Не удалось обновить дневник');
+        }
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [token, apiFetch, persistDiary, reportError],
+  );
+
+  useEffect(() => {
     if (!token) {
       setLoading(false);
       return;
     }
-    try {
-      setLoading(true);
-      const data = await apiFetch<DiaryPayload>('/api/diary');
-      persistDiary(data);
-      setError(null);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Не удалось загрузить дневник';
-      setError(message);
-    } finally {
+    if (skipNextFetchRef.current) {
+      skipNextFetchRef.current = false;
       setLoading(false);
+      return;
     }
-  }, [token, apiFetch, persistDiary]);
+    refresh(false);
+  }, [token, refresh]);
 
+  // Background auto-sync between student, parent, and teacher devices
   useEffect(() => {
-    if (token) {
-      refresh();
-    } else {
-      setLoading(false);
-    }
+    if (!token) return;
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        refresh(true);
+      }
+    }, 12000);
+
+    const handleFocus = () => {
+      if (navigator.onLine) {
+        refresh(true);
+      }
+    };
+
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', handleFocus);
+    };
   }, [token, refresh]);
 
   const login = useCallback(
     async (loginStr: string, password: string) => {
-      setError(null);
+      setActionError(null);
       const res = await apiFetch<{token: string; diary: DiaryPayload}>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({login: loginStr, password}),
       });
+      skipNextFetchRef.current = true;
       localStorage.setItem(TOKEN_KEY, res.token);
       setToken(res.token);
       persistDiary(res.diary);
@@ -121,12 +170,14 @@ export function useDiaryStore() {
       role: UserRole;
       className: string;
       studentId?: string;
+      childName?: string;
     }) => {
-      setError(null);
+      setActionError(null);
       const res = await apiFetch<{token: string; diary: DiaryPayload}>('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      skipNextFetchRef.current = true;
       localStorage.setItem(TOKEN_KEY, res.token);
       setToken(res.token);
       persistDiary(res.diary);
@@ -147,25 +198,39 @@ export function useDiaryStore() {
     }
   }, [token, apiFetch, clearAuth]);
 
+  const runMutation = useCallback(
+    async (fn: () => Promise<DiaryPayload>) => {
+      try {
+        setActionError(null);
+        const updated = await fn();
+        persistDiary(updated);
+      } catch (err) {
+        reportError(err, 'Не удалось сохранить изменение');
+        throw err;
+      }
+    },
+    [persistDiary, reportError],
+  );
+
   const addTask = useCallback(
-    async (task: {
+    (task: {
       subjectId: string;
       date: string;
       title: string;
       note?: string;
       important: boolean;
-    }) => {
-      const updated = await apiFetch<DiaryPayload>('/api/tasks', {
-        method: 'POST',
-        body: JSON.stringify(task),
-      });
-      persistDiary(updated);
-    },
-    [apiFetch, persistDiary],
+    }) =>
+      runMutation(() =>
+        apiFetch<DiaryPayload>('/api/tasks', {
+          method: 'POST',
+          body: JSON.stringify(task),
+        }),
+      ),
+    [apiFetch, runMutation],
   );
 
   const updateTask = useCallback(
-    async (
+    (
       id: string,
       patch: {
         subjectId?: string;
@@ -174,126 +239,130 @@ export function useDiaryStore() {
         note?: string;
         important?: boolean;
       },
-    ) => {
-      const updated = await apiFetch<DiaryPayload>(`/api/tasks/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      });
-      persistDiary(updated);
-    },
-    [apiFetch, persistDiary],
+    ) =>
+      runMutation(() =>
+        apiFetch<DiaryPayload>(`/api/tasks/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(patch),
+        }),
+      ),
+    [apiFetch, runMutation],
   );
 
   const deleteTask = useCallback(
-    async (id: string) => {
-      const updated = await apiFetch<DiaryPayload>(`/api/tasks/${id}`, {
-        method: 'DELETE',
-      });
-      persistDiary(updated);
-    },
-    [apiFetch, persistDiary],
+    (id: string) =>
+      runMutation(() =>
+        apiFetch<DiaryPayload>(`/api/tasks/${id}`, {
+          method: 'DELETE',
+        }),
+      ),
+    [apiFetch, runMutation],
   );
 
   const toggleTaskCompletion = useCallback(
-    async (taskId: string, body?: {studentDone?: boolean; parentConfirmed?: boolean}) => {
-      const updated = await apiFetch<DiaryPayload>(`/api/tasks/${taskId}/completion`, {
-        method: 'POST',
-        body: JSON.stringify(body ?? {}),
-      });
-      persistDiary(updated);
-    },
-    [apiFetch, persistDiary],
+    (taskId: string, body?: {studentDone?: boolean; parentConfirmed?: boolean}) =>
+      runMutation(() =>
+        apiFetch<DiaryPayload>(`/api/tasks/${taskId}/completion`, {
+          method: 'POST',
+          body: JSON.stringify(body ?? {}),
+        }),
+      ),
+    [apiFetch, runMutation],
   );
 
   const addGrade = useCallback(
-    async (grade: {
+    (grade: {
       studentId: string;
       subjectId: string;
       value: GradeValue;
       date: string;
       workType: WorkType;
       comment?: string;
-    }) => {
-      const updated = await apiFetch<DiaryPayload>('/api/grades', {
-        method: 'POST',
-        body: JSON.stringify(grade),
-      });
-      persistDiary(updated);
-    },
-    [apiFetch, persistDiary],
+    }) =>
+      runMutation(() =>
+        apiFetch<DiaryPayload>('/api/grades', {
+          method: 'POST',
+          body: JSON.stringify(grade),
+        }),
+      ),
+    [apiFetch, runMutation],
   );
 
   const deleteGrade = useCallback(
-    async (id: string) => {
-      const updated = await apiFetch<DiaryPayload>(`/api/grades/${id}`, {
-        method: 'DELETE',
-      });
-      persistDiary(updated);
-    },
-    [apiFetch, persistDiary],
+    (id: string) =>
+      runMutation(() =>
+        apiFetch<DiaryPayload>(`/api/grades/${id}`, {
+          method: 'DELETE',
+        }),
+      ),
+    [apiFetch, runMutation],
   );
 
   const addScheduleSlot = useCallback(
-    async (slot: {
+    (slot: {
       dayOfWeek: number;
       lessonNumber: number;
       subjectId: string;
       startTime: string;
       endTime: string;
       room?: string;
-    }) => {
-      const updated = await apiFetch<DiaryPayload>('/api/schedule', {
-        method: 'POST',
-        body: JSON.stringify(slot),
-      });
-      persistDiary(updated);
-    },
-    [apiFetch, persistDiary],
+    }) =>
+      runMutation(() =>
+        apiFetch<DiaryPayload>('/api/schedule', {
+          method: 'POST',
+          body: JSON.stringify(slot),
+        }),
+      ),
+    [apiFetch, runMutation],
   );
 
   const deleteScheduleSlot = useCallback(
-    async (id: string) => {
-      const updated = await apiFetch<DiaryPayload>(`/api/schedule/${id}`, {
-        method: 'DELETE',
-      });
-      persistDiary(updated);
-    },
-    [apiFetch, persistDiary],
+    (id: string) =>
+      runMutation(() =>
+        apiFetch<DiaryPayload>(`/api/schedule/${id}`, {
+          method: 'DELETE',
+        }),
+      ),
+    [apiFetch, runMutation],
   );
 
   const addSubject = useCallback(
-    async (subject: {name: string; defaultRoom?: string; teacher?: string}) => {
-      const updated = await apiFetch<DiaryPayload>('/api/subjects', {
-        method: 'POST',
-        body: JSON.stringify(subject),
-      });
-      persistDiary(updated);
-    },
-    [apiFetch, persistDiary],
+    (subject: {name: string; defaultRoom?: string; teacher?: string}) =>
+      runMutation(() =>
+        apiFetch<DiaryPayload>('/api/subjects', {
+          method: 'POST',
+          body: JSON.stringify(subject),
+        }),
+      ),
+    [apiFetch, runMutation],
   );
 
   const deleteSubject = useCallback(
-    async (id: string) => {
-      const updated = await apiFetch<DiaryPayload>(`/api/subjects/${id}`, {
-        method: 'DELETE',
-      });
-      persistDiary(updated);
-    },
-    [apiFetch, persistDiary],
+    (id: string) =>
+      runMutation(() =>
+        apiFetch<DiaryPayload>(`/api/subjects/${id}`, {
+          method: 'DELETE',
+        }),
+      ),
+    [apiFetch, runMutation],
   );
 
-  const resetDemoData = useCallback(async () => {
-    const updated = await apiFetch<DiaryPayload>('/api/demo/reset', {
-      method: 'POST',
-    });
-    persistDiary(updated);
-  }, [apiFetch, persistDiary]);
+  const resetDemoData = useCallback(
+    () =>
+      runMutation(() =>
+        apiFetch<DiaryPayload>('/api/demo/reset', {
+          method: 'POST',
+        }),
+      ),
+    [apiFetch, runMutation],
+  );
 
   return {
     token,
     diary,
     loading,
-    error,
+    actionError,
+    clearActionError: () => setActionError(null),
     login,
     register,
     logout,
